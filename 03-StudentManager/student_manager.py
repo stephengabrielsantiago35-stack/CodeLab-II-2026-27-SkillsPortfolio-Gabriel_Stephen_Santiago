@@ -89,6 +89,7 @@ current_view = "menu"
 _images = {}
 bg_canvas = None
 bg_photo_ref = None
+content_scroll_canvas = None
 music_enabled = True
 music_available = False
 
@@ -581,11 +582,16 @@ def make_button(parent, text, command, width=24, primary=True):
 
 
 def clear_content():
-    """Clear the main content area."""
+    """Clear the main content area and reset scroll position."""
     global table
     for widget in content_frame.winfo_children():
         widget.destroy()
     table = None
+    if content_scroll_canvas is not None:
+        try:
+            content_scroll_canvas.yview_moveto(0)
+        except Exception:
+            pass
 
 
 # =========================================================
@@ -1473,9 +1479,35 @@ def build_app():
     bg_canvas = tk.Canvas(content_container, bg=MIDNIGHT, highlightthickness=0)
     bg_canvas.pack(fill="both", expand=True)
 
-    # Embed content frame inside canvas so background shows around margins.
-    content_frame = tk.Frame(bg_canvas, bg=MIDNIGHT)
-    content_window = bg_canvas.create_window((0, 0), window=content_frame, anchor="nw")
+    # Scrollable content host inside the background canvas (keeps bg visible in padding).
+    scroll_host = tk.Frame(bg_canvas, bg=MIDNIGHT)
+    content_window = bg_canvas.create_window((0, 0), window=scroll_host, anchor="nw")
+
+    global content_scroll_canvas
+    content_scroll_canvas = tk.Canvas(scroll_host, bg=MIDNIGHT, highlightthickness=0)
+    vscroll = ttk.Scrollbar(scroll_host, orient="vertical", command=content_scroll_canvas.yview, style="Gold.Vertical.TScrollbar")
+    content_scroll_canvas.configure(yscrollcommand=vscroll.set)
+    vscroll.pack(side="right", fill="y")
+    content_scroll_canvas.pack(side="left", fill="both", expand=True)
+
+    content_frame = tk.Frame(content_scroll_canvas, bg=MIDNIGHT)
+    content_inner_window = content_scroll_canvas.create_window((0, 0), window=content_frame, anchor="nw")
+
+    def _on_content_configure(_e=None):
+        content_scroll_canvas.configure(scrollregion=content_scroll_canvas.bbox("all"))
+
+    def _on_scroll_canvas_configure(event):
+        content_scroll_canvas.itemconfigure(content_inner_window, width=event.width)
+
+    content_frame.bind("<Configure>", _on_content_configure)
+    content_scroll_canvas.bind("<Configure>", _on_scroll_canvas_configure)
+
+    def _on_mousewheel(event):
+        # Scroll content; works with Windows mouse wheel.
+        if content_scroll_canvas.winfo_exists():
+            content_scroll_canvas.yview_scroll(int(-1 * (event.delta / 120)), "units")
+
+    content_scroll_canvas.bind_all("<MouseWheel>", _on_mousewheel)
 
     def _resize_content(event=None):
         w = bg_canvas.winfo_width()
